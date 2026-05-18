@@ -1,4 +1,4 @@
-const BASE_URL = "http://localhost:8000";
+const BASE_URL = window.location.origin;
 const API_PREFIX = "/api";
 const TOKEN_KEY = "access_token";
 const PLACEHOLDER_IMAGE = "https://placehold.co/700x700/f5f7fa/707f94?text=No+Image";
@@ -95,18 +95,26 @@ function toast(message, type = "error") {
 
 function buttonClass({ primary = false, subtle = false } = {}) {
   if (primary) {
-    return "rounded-2xl bg-ozonBlue px-4 py-2.5 font-semibold text-white shadow-card transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
+    return "rounded-2xl bg-[linear-gradient(135deg,#0a67ff_0%,#0052e0_100%)] px-4 py-2.5 font-semibold text-white shadow-card ring-1 ring-[#0d5ae0]/10 transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg hover:brightness-[1.02] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
   }
   if (subtle) {
-    return "rounded-2xl bg-slate-100 px-4 py-2.5 font-semibold text-slate-700 transition-all duration-200 ease-in-out hover:bg-slate-200 active:scale-[0.98]";
+    return "rounded-2xl border border-slate-200 bg-[linear-gradient(180deg,#ffffff_0%,#f5f7fb_100%)] px-4 py-2.5 font-semibold text-slate-700 shadow-sm transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-md hover:border-slate-300 active:scale-[0.98]";
   }
-  return "rounded-2xl border border-slate-300 bg-white px-4 py-2.5 font-semibold text-slate-800 transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]";
+  return "rounded-2xl border border-slate-200 bg-[linear-gradient(180deg,#ffffff_0%,#f8fafc_100%)] px-4 py-2.5 font-semibold text-slate-800 shadow-sm transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg hover:border-slate-300 active:scale-[0.98]";
 }
 
 function tabButtonClass(active) {
   return active
-    ? "rounded-2xl bg-ozonBlue px-4 py-2.5 text-sm font-semibold text-white transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]"
-    : "rounded-2xl bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 transition-all duration-200 ease-in-out hover:bg-slate-200 active:scale-[0.98]";
+    ? "rounded-2xl bg-[linear-gradient(135deg,#0a67ff_0%,#0052e0_100%)] px-4 py-2.5 text-sm font-semibold text-white shadow-card transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]"
+    : "rounded-2xl border border-slate-200 bg-[linear-gradient(180deg,#ffffff_0%,#f5f7fb_100%)] px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98]";
+}
+
+function setTouched(input, touched = true) {
+  input.dataset.touched = touched ? "true" : "false";
+}
+
+function hasTouched(input) {
+  return input.dataset.touched === "true";
 }
 
 function openAuthModal(mode = "login", reason = "") {
@@ -125,6 +133,10 @@ function openAuthModal(mode = "login", reason = "") {
     reasonBox.classList.add("hidden");
     reasonBox.textContent = "";
   }
+  const authForm = document.getElementById("authForm");
+  authForm.dataset.submitted = "false";
+  setTouched(document.getElementById("authUsername"), false);
+  setTouched(document.getElementById("authPassword"), false);
   authModal.classList.remove("hidden");
   validateAuthForm();
 }
@@ -402,17 +414,18 @@ function validatePrice(value) {
   return "";
 }
 
-function applyFieldState(input, errorElement, message) {
-  const hasError = Boolean(message);
+function applyFieldState(input, errorElement, message, showError = false) {
+  const hasError = Boolean(message) && showError;
   input.classList.toggle("border-rose-300", hasError);
   input.classList.toggle("bg-rose-50", hasError);
   input.classList.toggle("focus:border-rose-400", hasError);
   input.classList.toggle("focus:ring-rose-100", hasError);
-  errorElement.textContent = message;
+  errorElement.textContent = hasError ? message : "";
   errorElement.classList.toggle("hidden", !hasError);
 }
 
 function validateAuthForm() {
+  const authForm = document.getElementById("authForm");
   const usernameInput = document.getElementById("authUsername");
   const passwordInput = document.getElementById("authPassword");
   const usernameError = document.getElementById("authUsernameError");
@@ -422,18 +435,23 @@ function validateAuthForm() {
   const usernameMessage = validateUsername(usernameInput.value);
   const passwordMessage = validatePassword(passwordInput.value);
 
-  applyFieldState(usernameInput, usernameError, usernameMessage);
-  applyFieldState(passwordInput, passwordError, passwordMessage);
+  const forceShow = authForm.dataset.submitted === "true";
+  applyFieldState(usernameInput, usernameError, usernameMessage, forceShow || hasTouched(usernameInput));
+  applyFieldState(passwordInput, passwordError, passwordMessage, forceShow || hasTouched(passwordInput));
 
   const valid = !usernameMessage && !passwordMessage;
   submit.disabled = !valid;
+  submit.classList.toggle("opacity-50", !valid);
   return valid;
 }
 
 function bindValidatedField(inputId, handler) {
   const input = document.getElementById(inputId);
   input.addEventListener("input", handler);
-  input.addEventListener("blur", handler);
+  input.addEventListener("blur", () => {
+    setTouched(input, true);
+    handler();
+  });
 }
 
 function reviewTemplate(review) {
@@ -584,17 +602,25 @@ function bindReviewForm(productId) {
 
   function validate() {
     const message = textInput.value.trim().length < 2 ? "Минимум 2 символа" : "";
-    applyFieldState(textInput, textError, message);
+    const showError = form.dataset.submitted === "true" || hasTouched(textInput);
+    applyFieldState(textInput, textError, message, showError);
     submit.disabled = Boolean(message);
+    submit.classList.toggle("opacity-50", Boolean(message));
     return !message;
   }
 
   textInput.addEventListener("input", validate);
-  textInput.addEventListener("blur", validate);
+  textInput.addEventListener("blur", () => {
+    setTouched(textInput, true);
+    validate();
+  });
+  setTouched(textInput, false);
+  form.dataset.submitted = "false";
   validate();
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    form.dataset.submitted = "true";
     if (!validate()) return;
     try {
       await api(`/products/${productId}/reviews`, {
@@ -784,14 +810,16 @@ async function renderFavorites() {
 function bindManagedForm({ formId, fields, submitId, onSubmit }) {
   const form = document.getElementById(formId);
   const submit = document.getElementById(submitId);
+  form.dataset.submitted = "false";
 
   function validate() {
+    const forceShow = form.dataset.submitted === "true";
     let valid = true;
     fields.forEach(({ inputId, errorId, validateField }) => {
       const input = document.getElementById(inputId);
       const error = document.getElementById(errorId);
       const message = validateField(input.value);
-      applyFieldState(input, error, message);
+      applyFieldState(input, error, message, forceShow || hasTouched(input));
       if (message) valid = false;
     });
     submit.disabled = !valid;
@@ -801,14 +829,19 @@ function bindManagedForm({ formId, fields, submitId, onSubmit }) {
 
   fields.forEach(({ inputId }) => {
     const input = document.getElementById(inputId);
+    setTouched(input, false);
     input.addEventListener("input", validate);
-    input.addEventListener("blur", validate);
+    input.addEventListener("blur", () => {
+      setTouched(input, true);
+      validate();
+    });
   });
 
   validate();
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    form.dataset.submitted = "true";
     if (!validate()) return;
     await onSubmit(event);
   });
@@ -1012,8 +1045,10 @@ async function renderPublicSeller() {
 async function loadAdminTab(tab) {
   const pendingBtn = document.getElementById("adminTabPending");
   const productsBtn = document.getElementById("adminTabProducts");
+  const analyticsBtn = document.getElementById("adminTabAnalytics");
   pendingBtn.className = tabButtonClass(tab === "pending");
   productsBtn.className = tabButtonClass(tab === "products");
+  analyticsBtn.className = tabButtonClass(tab === "analytics");
 
   const content = document.getElementById("adminTabContent");
 
@@ -1073,6 +1108,68 @@ async function loadAdminTab(tab) {
       }
       content.innerHTML = renderEmptyState({
         title: "Не удалось загрузить заявки",
+        description: error.message,
+        actionLabel: "Повторить",
+        actionHash: "#admin",
+        icon: "×",
+      });
+      bindEmptyAction(content);
+    }
+    return;
+  }
+
+  if (tab === "analytics") {
+    content.innerHTML = `
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        ${Array.from({ length: 8 }).map(() => `
+          <div class="rounded-2xl border border-slate-200 bg-white p-4">
+            <div class="skeleton h-4 w-24 rounded-lg"></div>
+            <div class="mt-3 skeleton h-8 w-16 rounded-lg"></div>
+          </div>`).join("")}
+      </div>`;
+    try {
+      const analytics = await api("/admin/analytics");
+      content.innerHTML = `
+        <div class="space-y-5">
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+            ${[
+              ["Пользователи", analytics.total_users],
+              ["Продавцы", analytics.total_sellers],
+              ["Одобрено", analytics.approved_sellers],
+              ["Ожидают", analytics.pending_sellers],
+              ["Товары", analytics.total_products],
+              ["Отзывы", analytics.total_reviews],
+              ["Избранное", analytics.total_favorites],
+              ["Средняя цена", `${analytics.average_product_price} ₽`],
+            ].map(([label, value]) => `
+              <article class="rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-slate-50 p-4 shadow-card">
+                <div class="text-xs font-bold uppercase tracking-[0.16em] text-muted">${escapeHtml(label)}</div>
+                <div class="mt-3 text-3xl font-black text-slate-900">${escapeHtml(String(value))}</div>
+              </article>`).join("")}
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+            <h3 class="text-xl font-black">Топ категорий</h3>
+            <div class="mt-4 space-y-3">
+              ${analytics.top_categories.length
+                ? analytics.top_categories.map((item, index) => `
+                  <div class="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-3">
+                    <div class="flex items-center gap-3">
+                      <div class="flex h-8 w-8 items-center justify-center rounded-full bg-ozonBlue text-sm font-bold text-white">${index + 1}</div>
+                      <div class="font-semibold">${escapeHtml(item.category)}</div>
+                    </div>
+                    <div class="text-sm text-muted">${item.products_count} товаров</div>
+                  </div>`).join("")
+                : `<div class="text-sm text-muted">Категории появятся после создания товаров.</div>`}
+            </div>
+          </div>
+        </div>`;
+    } catch (error) {
+      if (error.status === 403) {
+        renderRestrictedState({ description: error.message });
+        return;
+      }
+      content.innerHTML = renderEmptyState({
+        title: "Не удалось загрузить аналитику",
         description: error.message,
         actionLabel: "Повторить",
         actionHash: "#admin",
@@ -1170,6 +1267,7 @@ async function renderAdminDashboard() {
         <div class="mb-4 flex flex-wrap gap-2">
           <button id="adminTabPending" class="${buttonClass({ primary: true })} text-sm">Заявки продавцов</button>
           <button id="adminTabProducts" class="${buttonClass({ subtle: true })} text-sm">Создание товара</button>
+          <button id="adminTabAnalytics" class="${buttonClass({ subtle: true })} text-sm">Аналитика</button>
         </div>
         <div id="adminTabContent"></div>
       </div>
@@ -1177,11 +1275,13 @@ async function renderAdminDashboard() {
 
   document.getElementById("adminTabPending").addEventListener("click", () => loadAdminTab("pending"));
   document.getElementById("adminTabProducts").addEventListener("click", () => loadAdminTab("products"));
+  document.getElementById("adminTabAnalytics").addEventListener("click", () => loadAdminTab("analytics"));
   await loadAdminTab("pending");
 }
 
 async function submitAuth(event) {
   event.preventDefault();
+  document.getElementById("authForm").dataset.submitted = "true";
   if (!validateAuthForm()) return;
 
   const username = document.getElementById("authUsername").value.trim();

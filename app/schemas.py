@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class RegisterRequest(BaseModel):
@@ -21,13 +21,12 @@ class TokenResponse(BaseModel):
 
 
 class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     username: str
     role: str
     seller_approved: bool
-
-    class Config:
-        from_attributes = True
 
 
 class ProductCreate(BaseModel):
@@ -74,3 +73,19 @@ class SellerOut(BaseModel):
     username: str
     products_count: int
 
+
+class AnalyticsCategoryOut(BaseModel):
+    category: str
+    products_count: int
+
+
+class AdminAnalyticsOut(BaseModel):
+    total_users: int
+    total_sellers: int
+    approved_sellers: int
+    pending_sellers: int
+    total_products: int
+    total_reviews: int
+    total_favorites: int
+    average_product_price: float
+    top_categories: list[AnalyticsCategoryOut]
