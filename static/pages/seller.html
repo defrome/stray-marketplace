@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Seller</title>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <a href="/">← На главную</a>
+    <h1 id="title">Продавец</h1>
+    <div id="sellerCard" class="card"></div>
+    <div id="cabinet" class="card" style="margin-top: 14px;">
+      <h3>Загрузка товара (раздел продавца)</h3>
+      <div class="row">
+        <input id="titleIn" placeholder="Название" />
+        <input id="catIn" placeholder="Категория" />
+        <input id="priceIn" type="number" placeholder="Цена" />
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input id="imgIn" placeholder="URL картинки" style="min-width:300px" />
+      </div>
+      <textarea id="descIn" placeholder="Описание" style="width:100%;margin-top:8px"></textarea>
+      <button onclick="createProduct()">Добавить товар</button>
+    </div>
+    <div id="products" class="grid"></div>
+  </div>
+  <script src="/static/js/app.js"></script>
+  <script>
+    const sellerId = new URLSearchParams(location.search).get("id");
+
+    async function createProduct() {
+      const payload = {
+        title: byId("titleIn").value,
+        description: byId("descIn").value,
+        category: byId("catIn").value,
+        price: Number(byId("priceIn").value),
+        image_url: byId("imgIn").value || null,
+      };
+      try {
+        await api("/seller/products", { method: "POST", body: JSON.stringify(payload) });
+        alert("Товар создан");
+        if (sellerId) loadSeller(sellerId);
+      } catch (e) { alert(e.message); }
+    }
+
+    async function loadSeller(id) {
+      const seller = await api(`/sellers/${id}`);
+      byId("title").textContent = `Продавец: ${seller.username}`;
+      byId("sellerCard").innerHTML = `<div>Товаров: ${seller.products_count}</div>`;
+      const items = await api(`/sellers/${id}/products`);
+      byId("products").innerHTML = items.map(p => `
+        <div class="card">
+          <img src="${p.image_url || 'https://placehold.co/400x260/ebf8ee/177843?text=Product'}" />
+          <h3>${p.title}</h3>
+          <div>${p.description}</div>
+          <div class="price">${p.price} ₽</div>
+        </div>`).join("");
+    }
+
+    if (sellerId) {
+      loadSeller(sellerId);
+    } else {
+      byId("sellerCard").innerHTML = "<div class='muted'>Откройте эту страницу как продавец для добавления товара.</div>";
+    }
+  </script>
+</body>
+</html>
+

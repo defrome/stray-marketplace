@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin</title>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <a href="/">← На главную</a>
+    <h1>Админ панель</h1>
+    <div class="card">
+      <p>Учетка по умолчанию: <b>admin / admin</b></p>
+      <button onclick="adminLogin()">Войти как админ</button>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Заявки продавцов</h3>
+      <button onclick="loadPending()">Обновить</button>
+      <div id="pending"></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>Создание товара и привязка к продавцу</h3>
+      <div class="row">
+        <input id="seller" type="number" placeholder="seller_id" />
+        <input id="titleIn" placeholder="Название" />
+        <input id="catIn" placeholder="Категория" />
+        <input id="priceIn" type="number" placeholder="Цена" />
+      </div>
+      <input id="imgIn" placeholder="URL картинки" style="width:100%;margin-top:8px" />
+      <textarea id="descIn" placeholder="Описание" style="width:100%;margin-top:8px"></textarea>
+      <button onclick="createByAdmin()">Создать товар</button>
+    </div>
+  </div>
+  <script src="/static/js/app.js"></script>
+  <script>
+    async function adminLogin() {
+      try {
+        const data = await api("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ username: "admin", password: "admin" }),
+        });
+        localStorage.setItem("token", data.access_token);
+        alert("Админ авторизован");
+      } catch (e) { alert(e.message); }
+    }
+
+    async function loadPending() {
+      try {
+        const users = await api("/admin/pending-sellers");
+        document.getElementById("pending").innerHTML = users.map(u =>
+          `<div class="review">${u.id} | ${u.username} <button onclick="approve(${u.id})">Одобрить</button></div>`).join("") || "<p>Нет заявок</p>";
+      } catch (e) { alert(e.message); }
+    }
+
+    async function approve(id) {
+      try { await api(`/admin/approve-seller/${id}`, { method: "POST" }); loadPending(); }
+      catch (e) { alert(e.message); }
+    }
+
+    async function createByAdmin() {
+      const payload = {
+        seller_id: Number(document.getElementById("seller").value),
+        title: document.getElementById("titleIn").value,
+        description: document.getElementById("descIn").value,
+        category: document.getElementById("catIn").value,
+        price: Number(document.getElementById("priceIn").value),
+        image_url: document.getElementById("imgIn").value || null,
+      };
+      try { await api("/admin/products", { method: "POST", body: JSON.stringify(payload) }); alert("Создано"); }
+      catch (e) { alert(e.message); }
+    }
+  </script>
+</body>
+</html>
+
