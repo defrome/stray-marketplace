@@ -1,6 +1,7 @@
 const BASE_URL = "http://localhost:8000";
 const API_PREFIX = "/api";
 const TOKEN_KEY = "access_token";
+const PLACEHOLDER_IMAGE = "https://placehold.co/700x700/f5f7fa/707f94?text=No+Image";
 
 const state = {
   me: null,
@@ -13,6 +14,13 @@ const app = document.getElementById("app");
 const authModal = document.getElementById("authModal");
 const rolePanelBtn = document.getElementById("rolePanelBtn");
 const favoritesBadge = document.getElementById("favoritesBadge");
+
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
 
 function getToken() {
   return localStorage.getItem(TOKEN_KEY) || "";
@@ -27,7 +35,7 @@ function clearToken() {
 }
 
 function escapeHtml(value = "") {
-  return value
+  return String(value)
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -35,74 +43,94 @@ function escapeHtml(value = "") {
     .replaceAll("'", "&#39;");
 }
 
-function toast(message, type = "error") {
-  const host = document.getElementById("toastHost");
-  const item = document.createElement("div");
-  const style = type === "success" ? "bg-emerald-600" : "bg-rose-600";
-  item.className = `${style} text-white px-4 py-2 rounded-xl shadow-card text-sm animate-[fadeIn_.2s_ease]`;
-  item.textContent = message;
-  host.appendChild(item);
-  setTimeout(() => {
-    item.classList.add("opacity-0", "transition");
-    setTimeout(() => item.remove(), 250);
-  }, 2600);
-}
-
-function logout(withMessage = true) {
-  clearToken();
-  state.me = null;
-  state.favorites = new Set();
-  updateHeader();
-  if (withMessage) toast("Сессия завершена", "success");
-  location.hash = "#catalog";
-}
-
-async function api(path, options = {}) {
-  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(`${BASE_URL}${API_PREFIX}${path}`, { ...options, headers });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message = data?.error?.detail || data?.detail || "Ошибка запроса";
-    if (response.status === 401) logout(false);
-    throw new Error(message);
-  }
-  return data;
+function formatPrice(value) {
+  return `${Number(value || 0).toLocaleString("ru-RU")} ₽`;
 }
 
 function stars(value) {
   const rounded = Math.round(Number(value) || 0);
-  return "★★★★★".split("").map((s, i) => (i < rounded ? "★" : "☆")).join("");
+  return "★★★★★".split("").map((symbol, index) => (index < rounded ? "★" : "☆")).join("");
 }
 
-function setLoading(message = "Загрузка...") {
-  app.innerHTML = `<div class="bg-white border border-slate-200 rounded-2xl p-8 text-center text-muted">${message}</div>`;
+function toast(message, type = "error") {
+  const host = document.getElementById("toastHost");
+  const tone = {
+    success: {
+      wrap: "border-emerald-200 bg-emerald-50 text-emerald-900",
+      badge: "bg-emerald-600 text-white",
+      icon: "✓",
+    },
+    warning: {
+      wrap: "border-amber-200 bg-amber-50 text-amber-900",
+      badge: "bg-amber-500 text-white",
+      icon: "!",
+    },
+    error: {
+      wrap: "border-rose-200 bg-rose-50 text-rose-900",
+      badge: "bg-rose-600 text-white",
+      icon: "×",
+    },
+  }[type] || {
+    wrap: "border-rose-200 bg-rose-50 text-rose-900",
+    badge: "bg-rose-600 text-white",
+    icon: "×",
+  };
+
+  const item = document.createElement("div");
+  item.className = `translate-y-2 opacity-0 transition-all duration-200 ease-in-out`;
+  item.innerHTML = `
+    <div class="flex items-start gap-3 rounded-2xl border px-4 py-3 shadow-card ${tone.wrap}">
+      <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold ${tone.badge}">${tone.icon}</div>
+      <div class="pr-1 text-sm font-medium">${escapeHtml(message)}</div>
+    </div>`;
+  host.appendChild(item);
+  requestAnimationFrame(() => {
+    item.classList.remove("translate-y-2", "opacity-0");
+  });
+  setTimeout(() => {
+    item.classList.add("translate-y-2", "opacity-0");
+    setTimeout(() => item.remove(), 220);
+  }, 3000);
 }
 
-function setEmpty(message) {
-  app.innerHTML = `<div class="bg-white border border-slate-200 rounded-2xl p-8 text-center text-muted">${message}</div>`;
+function buttonClass({ primary = false, subtle = false } = {}) {
+  if (primary) {
+    return "rounded-2xl bg-ozonBlue px-4 py-2.5 font-semibold text-white shadow-card transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
+  }
+  if (subtle) {
+    return "rounded-2xl bg-slate-100 px-4 py-2.5 font-semibold text-slate-700 transition-all duration-200 ease-in-out hover:bg-slate-200 active:scale-[0.98]";
+  }
+  return "rounded-2xl border border-slate-300 bg-white px-4 py-2.5 font-semibold text-slate-800 transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]";
 }
 
-function productCardTemplate(product) {
-  const inFav = state.favorites.has(product.id);
-  return `
-  <article class="group bg-white rounded-2xl border border-slate-200 shadow-card overflow-hidden hover:-translate-y-0.5 transition">
-    <div class="relative">
-      <img class="w-full h-52 object-cover bg-slate-100" src="${escapeHtml(product.image_url || "https://placehold.co/500x360/f5f7fa/707f94?text=No+Image")}" alt="${escapeHtml(product.title)}" />
-      <button data-fav="${product.id}" class="fav-btn absolute top-2 right-2 w-9 h-9 rounded-full border border-slate-300 bg-white/95 hover:bg-white transition text-xl">
-        <span class="${inFav ? "text-ozonPink" : "text-slate-400"}">${inFav ? "♥" : "♡"}</span>
-      </button>
-    </div>
-    <div class="p-3 space-y-2">
-      <div class="text-2xl font-black text-ozonPink">${Number(product.price).toLocaleString("ru-RU")} ₽</div>
-      <h3 class="font-semibold line-clamp-2 min-h-12">${escapeHtml(product.title)}</h3>
-      <div class="text-xs text-muted">${escapeHtml(product.category)}</div>
-      <button data-seller="${product.seller_id}" class="text-xs text-ozonBlue hover:underline">Продавец: ${escapeHtml(product.seller_name)}</button>
-      <div class="text-sm text-muted">${stars(product.avg_rating)} ${Number(product.avg_rating).toFixed(1)} • ${product.reviews_count} отзывов</div>
-      <button data-open="${product.id}" class="w-full rounded-xl bg-ozonBlue text-white py-2 text-sm font-semibold hover:opacity-90 transition">Подробнее</button>
-    </div>
-  </article>`;
+function tabButtonClass(active) {
+  return active
+    ? "rounded-2xl bg-ozonBlue px-4 py-2.5 text-sm font-semibold text-white transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]"
+    : "rounded-2xl bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 transition-all duration-200 ease-in-out hover:bg-slate-200 active:scale-[0.98]";
+}
+
+function openAuthModal(mode = "login", reason = "") {
+  state.authMode = mode;
+  document.getElementById("authTitle").textContent = mode === "login" ? "Вход" : "Регистрация";
+  document.getElementById("authSubtitle").textContent = mode === "login" ? "Продолжите покупки в STRAY" : "Создайте аккаунт для покупок или продаж";
+  document.getElementById("authSubmitBtn").textContent = mode === "login" ? "Войти" : "Зарегистрироваться";
+  document.getElementById("roleWrap").classList.toggle("hidden", mode !== "register");
+  document.getElementById("modeLoginBtn").className = `flex-1 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ease-in-out active:scale-[0.98] ${mode === "login" ? "bg-ozonBlue text-white" : "text-slate-700"}`;
+  document.getElementById("modeRegisterBtn").className = `flex-1 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ease-in-out active:scale-[0.98] ${mode === "register" ? "bg-ozonBlue text-white" : "text-slate-700"}`;
+  const reasonBox = document.getElementById("authReason");
+  if (reason) {
+    reasonBox.textContent = reason;
+    reasonBox.classList.remove("hidden");
+  } else {
+    reasonBox.classList.add("hidden");
+    reasonBox.textContent = "";
+  }
+  authModal.classList.remove("hidden");
+  validateAuthForm();
+}
+
+function closeAuthModal() {
+  authModal.classList.add("hidden");
 }
 
 function updateHeader() {
@@ -121,7 +149,7 @@ function updateHeader() {
     rolePanelBtn.textContent = "Админка";
     rolePanelBtn.classList.remove("hidden");
   } else if (state.me?.role === "seller") {
-    rolePanelBtn.textContent = "Панель продавца";
+    rolePanelBtn.textContent = state.me.seller_approved ? "Панель продавца" : "Панель продавца · проверка";
     rolePanelBtn.classList.remove("hidden");
   }
 
@@ -130,148 +158,295 @@ function updateHeader() {
   favoritesBadge.classList.toggle("hidden", count === 0);
 }
 
-function bindProductGridActions(scope = app) {
-  scope.querySelectorAll("[data-open]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      location.hash = `#product/${btn.getAttribute("data-open")}`;
-    });
+async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const response = await fetch(`${BASE_URL}${API_PREFIX}${path}`, {
+    ...options,
+    headers,
   });
-  scope.querySelectorAll("[data-fav]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const productId = Number(btn.getAttribute("data-fav"));
-      if (!state.me) {
-        openAuthModal("login");
-        toast("Авторизуйтесь для работы с избранным");
-        return;
-      }
-      try {
-        const inFavoritesRoute = location.hash === "#favorites";
-        const card = btn.closest("article");
-        if (state.favorites.has(productId)) {
-          await api(`/favorites/${productId}`, { method: "DELETE" });
-          state.favorites.delete(productId);
-          if (inFavoritesRoute && card) {
-            card.classList.add("opacity-0", "scale-95", "transition", "duration-200");
-            await new Promise((resolve) => setTimeout(resolve, 220));
-          }
-        } else {
-          await api(`/favorites/${productId}`, { method: "POST" });
-          state.favorites.add(productId);
-        }
-        updateHeader();
-        const icon = btn.querySelector("span");
-        if (icon) {
-          icon.textContent = state.favorites.has(productId) ? "♥" : "♡";
-          icon.className = state.favorites.has(productId) ? "text-ozonPink" : "text-slate-400";
-        }
-        if (location.hash === "#favorites") renderFavorites();
-      } catch (err) {
-        toast(err.message);
-      }
-    });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = data?.error?.detail || data?.detail || "Ошибка запроса";
+    if (response.status === 401 && path !== "/auth/login") {
+      clearToken();
+      state.me = null;
+      state.favorites = new Set();
+      updateHeader();
+      openAuthModal("login", "Сессия истекла. Войдите снова.");
+      toast("Требуется повторная авторизация", "warning");
+    }
+    throw new ApiError(message, response.status);
+  }
+  return data;
+}
+
+function renderEmptyState({
+  title,
+  description,
+  actionLabel = "Перейти в каталог",
+  actionHash = "#catalog",
+  icon = "◎",
+  full = false,
+}) {
+  const heightClass = full ? "min-h-[70vh]" : "min-h-[340px]";
+  return `
+    <section class="${heightClass} page-enter flex items-center justify-center">
+      <div class="w-full rounded-[28px] border border-slate-200 bg-white p-8 text-center shadow-card">
+        <div class="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-slate-100 text-4xl">${icon}</div>
+        <h2 class="text-2xl font-black">${escapeHtml(title)}</h2>
+        <p class="mx-auto mt-2 max-w-lg text-sm leading-6 text-muted">${escapeHtml(description)}</p>
+        <button data-empty-action="${escapeHtml(actionHash)}" class="${buttonClass({ primary: true })} mt-5">${escapeHtml(actionLabel)}</button>
+      </div>
+    </section>`;
+}
+
+function renderRestrictedState({
+  title = "Доступ ограничен",
+  description = "Эта часть интерфейса недоступна для вашей текущей роли или статуса.",
+  actionLabel = "Вернуться в каталог",
+  actionHash = "#catalog",
+}) {
+  app.innerHTML = renderEmptyState({
+    title,
+    description,
+    actionLabel,
+    actionHash,
+    icon: "!",
+    full: true,
   });
-  scope.querySelectorAll("[data-seller]").forEach((btn) => {
+  bindEmptyAction(app);
+}
+
+function bindEmptyAction(scope = app) {
+  scope.querySelectorAll("[data-empty-action]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const sellerId = btn.getAttribute("data-seller");
-      location.hash = `#seller-view/${sellerId}`;
+      location.hash = btn.getAttribute("data-empty-action");
     });
   });
 }
 
-async function refreshMe() {
-  if (!getToken()) {
-    state.me = null;
-    state.favorites = new Set();
-    updateHeader();
+function catalogSkeleton(count = 10) {
+  return `
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+      ${Array.from({ length: count }).map(() => `
+        <article class="overflow-hidden rounded-[26px] border border-slate-200 bg-white p-3 shadow-card">
+          <div class="skeleton h-52 rounded-2xl"></div>
+          <div class="mt-4 skeleton h-7 w-28 rounded-xl"></div>
+          <div class="mt-3 skeleton h-4 w-full rounded-lg"></div>
+          <div class="mt-2 skeleton h-4 w-3/4 rounded-lg"></div>
+          <div class="mt-3 skeleton h-4 w-1/2 rounded-lg"></div>
+          <div class="mt-4 skeleton h-11 rounded-2xl"></div>
+        </article>`).join("")}
+    </div>`;
+}
+
+function productSkeleton() {
+  return `
+    <section class="page-enter space-y-4">
+      <div class="skeleton h-11 w-40 rounded-2xl"></div>
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-[1.1fr_.9fr]">
+        <div class="skeleton h-[440px] rounded-[28px]"></div>
+        <div class="rounded-[28px] border border-slate-200 bg-white p-6 shadow-card">
+          <div class="skeleton h-10 w-2/3 rounded-xl"></div>
+          <div class="mt-3 skeleton h-4 w-1/3 rounded-lg"></div>
+          <div class="mt-6 skeleton h-12 w-40 rounded-xl"></div>
+          <div class="mt-5 skeleton h-4 w-2/3 rounded-lg"></div>
+          <div class="mt-2 skeleton h-4 w-full rounded-lg"></div>
+          <div class="mt-2 skeleton h-4 w-full rounded-lg"></div>
+          <div class="mt-2 skeleton h-4 w-4/5 rounded-lg"></div>
+          <div class="mt-6 skeleton h-12 w-56 rounded-2xl"></div>
+        </div>
+      </div>
+      <div class="rounded-[28px] border border-slate-200 bg-white p-6 shadow-card">
+        <div class="skeleton h-8 w-32 rounded-xl"></div>
+        <div class="mt-5 space-y-3">
+          ${Array.from({ length: 3 }).map(() => `
+            <div class="rounded-2xl border border-slate-200 p-4">
+              <div class="skeleton h-4 w-28 rounded-lg"></div>
+              <div class="mt-2 skeleton h-4 w-16 rounded-lg"></div>
+              <div class="mt-3 skeleton h-4 w-full rounded-lg"></div>
+              <div class="mt-2 skeleton h-4 w-3/4 rounded-lg"></div>
+            </div>`).join("")}
+        </div>
+      </div>
+    </section>`;
+}
+
+function setPage(html) {
+  app.innerHTML = `<div class="page-enter">${html}</div>`;
+}
+
+function favoriteIcon(isFavorite) {
+  return isFavorite ? "♥" : "♡";
+}
+
+function favoriteButtonClass(isFavorite) {
+  return isFavorite
+    ? "border-ozonPink bg-rose-50 text-ozonPink"
+    : "border-slate-300 bg-white text-slate-500";
+}
+
+function productCardTemplate(product) {
+  const isFavorite = state.favorites.has(product.id);
+  return `
+    <article data-card-product="${product.id}" class="group overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-card transition-all duration-200 ease-in-out hover:-translate-y-1 hover:shadow-lg">
+      <div class="relative">
+        <img class="h-56 w-full bg-slate-100 object-cover" src="${escapeHtml(product.image_url || PLACEHOLDER_IMAGE)}" alt="${escapeHtml(product.title)}" />
+        <button data-fav="${product.id}" class="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-sm transition-all duration-200 ease-in-out hover:scale-105 active:scale-[0.98] ${favoriteButtonClass(isFavorite)}">
+          <span class="text-lg">${favoriteIcon(isFavorite)}</span>
+        </button>
+      </div>
+      <div class="space-y-2 p-4">
+        <div class="text-[28px] font-black leading-none text-ozonPink">${formatPrice(product.price)}</div>
+        <h3 class="min-h-12 text-[15px] font-bold leading-6 line-clamp-2">${escapeHtml(product.title)}</h3>
+        <div class="text-xs font-medium uppercase tracking-[0.14em] text-muted">${escapeHtml(product.category)}</div>
+        <button data-seller="${product.seller_id}" class="text-left text-xs font-semibold text-ozonBlue transition-all duration-200 ease-in-out hover:underline active:scale-[0.98]">
+          Продавец: ${escapeHtml(product.seller_name)}
+        </button>
+        <div class="text-sm text-muted">${stars(product.avg_rating)} ${Number(product.avg_rating).toFixed(1)} • ${product.reviews_count} отзывов</div>
+        <button data-open="${product.id}" class="${buttonClass({ primary: true })} w-full text-sm">Подробнее</button>
+      </div>
+    </article>`;
+}
+
+function updateFavoriteButtons(productId) {
+  const isFavorite = state.favorites.has(productId);
+  document.querySelectorAll(`[data-fav="${productId}"]`).forEach((button) => {
+    button.className = `absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-sm transition-all duration-200 ease-in-out hover:scale-105 active:scale-[0.98] ${favoriteButtonClass(isFavorite)}`;
+    const icon = button.querySelector("span");
+    if (icon) icon.textContent = favoriteIcon(isFavorite);
+  });
+  document.querySelectorAll(`[data-fav-detail="${productId}"]`).forEach((button) => {
+    button.className = `${buttonClass()} ${isFavorite ? "border-ozonPink bg-rose-50 text-ozonPink" : ""}`;
+    button.textContent = isFavorite ? "♥ Убрать из избранного" : "♡ В избранное";
+  });
+}
+
+function setFavoriteState(productId, shouldBeFavorite) {
+  if (shouldBeFavorite) state.favorites.add(productId);
+  else state.favorites.delete(productId);
+  updateHeader();
+  updateFavoriteButtons(productId);
+}
+
+async function toggleFavorite(productId, { triggerElement = null, favoritesView = false } = {}) {
+  if (!state.me) {
+    openAuthModal("login", "Авторизуйтесь, чтобы управлять избранным");
+    toast("Нужна авторизация", "warning");
     return;
   }
-  try {
-    state.me = await api("/me");
-    await refreshFavorites();
-  } catch (err) {
-    state.me = null;
-    state.favorites = new Set();
-    clearToken();
+
+  const wasFavorite = state.favorites.has(productId);
+  const nextFavorite = !wasFavorite;
+  const card = triggerElement?.closest("[data-card-product]");
+
+  setFavoriteState(productId, nextFavorite);
+
+  if (favoritesView && wasFavorite && card) {
+    card.classList.add("scale-95", "opacity-0");
   }
-  updateHeader();
-}
 
-async function refreshFavorites() {
-  if (!state.me) return;
   try {
-    const items = await api("/favorites");
-    state.favorites = new Set(items.map((p) => p.id));
-  } catch {
-    state.favorites = new Set();
-  }
-}
-
-async function renderCatalog() {
-  const query = new URLSearchParams(location.hash.split("?")[1] || "");
-  const q = query.get("q") || "";
-  const category = query.get("category") || "";
-  const min = query.get("min_price") || "";
-  const max = query.get("max_price") || "";
-  const seller = query.get("seller_id") || "";
-  const sort = query.get("sort") || "new";
-
-  app.innerHTML = `
-    <section class="space-y-4">
-      <div class="bg-white border border-slate-200 rounded-2xl p-3 md:p-4">
-        <form id="filtersForm" class="grid grid-cols-1 md:grid-cols-6 gap-2">
-          <input name="category" value="${escapeHtml(category)}" placeholder="Категория" class="rounded-xl border border-slate-300 px-3 py-2" />
-          <input name="min_price" value="${escapeHtml(min)}" type="number" min="0" placeholder="Цена от" class="rounded-xl border border-slate-300 px-3 py-2" />
-          <input name="max_price" value="${escapeHtml(max)}" type="number" min="0" placeholder="Цена до" class="rounded-xl border border-slate-300 px-3 py-2" />
-          <input name="seller_id" value="${escapeHtml(seller)}" type="number" min="1" placeholder="ID продавца" class="rounded-xl border border-slate-300 px-3 py-2" />
-          <select name="sort" class="rounded-xl border border-slate-300 px-3 py-2">
-            <option value="new" ${sort === "new" ? "selected" : ""}>Сначала новые</option>
-            <option value="price_asc" ${sort === "price_asc" ? "selected" : ""}>Цена по возрастанию</option>
-            <option value="price_desc" ${sort === "price_desc" ? "selected" : ""}>Цена по убыванию</option>
-            <option value="rating_desc" ${sort === "rating_desc" ? "selected" : ""}>По рейтингу</option>
-          </select>
-          <button class="rounded-xl bg-ozonBlue text-white py-2 font-semibold hover:opacity-90 transition">Применить</button>
-        </form>
-      </div>
-      <div id="catalogGrid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-4"></div>
-    </section>`;
-
-  document.getElementById("globalSearch").value = q;
-
-  const grid = document.getElementById("catalogGrid");
-  grid.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-7 text-center text-muted">Загрузка товаров...</div>`;
-
-  const filtersForm = document.getElementById("filtersForm");
-  filtersForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const form = new FormData(filtersForm);
-    const params = new URLSearchParams();
-    const currentQ = document.getElementById("globalSearch").value.trim();
-    if (currentQ) params.set("q", currentQ);
-    for (const [key, value] of form.entries()) {
-      const v = String(value).trim();
-      if (v) params.set(key, v);
+    await api(`/favorites/${productId}`, { method: wasFavorite ? "DELETE" : "POST" });
+    if (favoritesView && wasFavorite) {
+      setTimeout(() => {
+        if (location.hash === "#favorites") renderFavorites();
+      }, 180);
     }
-    location.hash = `#catalog?${params.toString()}`;
+  } catch (error) {
+    setFavoriteState(productId, wasFavorite);
+    if (card) card.classList.remove("scale-95", "opacity-0");
+    toast(error.message, "error");
+  }
+}
+
+function bindProductGridActions(scope = app, options = {}) {
+  scope.querySelectorAll("[data-open]").forEach((button) => {
+    button.addEventListener("click", () => {
+      location.hash = `#product/${button.getAttribute("data-open")}`;
+    });
   });
 
-  try {
-    const params = new URLSearchParams();
-    if (q) params.set("q", q);
-    if (category) params.set("category", category);
-    if (min) params.set("min_price", min);
-    if (max) params.set("max_price", max);
-    if (seller) params.set("seller_id", seller);
-    const items = await api(`/products?${params.toString()}`);
-    state.products = sortProducts(items, sort);
-    if (!state.products.length) {
-      grid.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-7 text-center text-muted">Ничего не найдено по заданным фильтрам</div>`;
-      return;
-    }
-    grid.innerHTML = state.products.map(productCardTemplate).join("");
-    bindProductGridActions(grid);
-  } catch (err) {
-    grid.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-rose-200 p-7 text-center text-rose-600">${escapeHtml(err.message)}</div>`;
-  }
+  scope.querySelectorAll("[data-fav]").forEach((button) => {
+    button.addEventListener("click", () => {
+      toggleFavorite(Number(button.getAttribute("data-fav")), {
+        triggerElement: button,
+        favoritesView: Boolean(options.favoritesView),
+      });
+    });
+  });
+
+  scope.querySelectorAll("[data-seller]").forEach((button) => {
+    button.addEventListener("click", () => {
+      location.hash = `#seller-view/${button.getAttribute("data-seller")}`;
+    });
+  });
+}
+
+function validateUsername(value) {
+  if (value.trim().length < 3) return "Минимум 3 символа";
+  return "";
+}
+
+function validatePassword(value) {
+  if (value.trim().length < 4) return "Минимум 4 символа";
+  return "";
+}
+
+function validatePrice(value) {
+  if (!String(value).trim()) return "Укажите цену";
+  if (Number(value) <= 0) return "Цена должна быть больше 0";
+  return "";
+}
+
+function applyFieldState(input, errorElement, message) {
+  const hasError = Boolean(message);
+  input.classList.toggle("border-rose-300", hasError);
+  input.classList.toggle("bg-rose-50", hasError);
+  input.classList.toggle("focus:border-rose-400", hasError);
+  input.classList.toggle("focus:ring-rose-100", hasError);
+  errorElement.textContent = message;
+  errorElement.classList.toggle("hidden", !hasError);
+}
+
+function validateAuthForm() {
+  const usernameInput = document.getElementById("authUsername");
+  const passwordInput = document.getElementById("authPassword");
+  const usernameError = document.getElementById("authUsernameError");
+  const passwordError = document.getElementById("authPasswordError");
+  const submit = document.getElementById("authSubmitBtn");
+
+  const usernameMessage = validateUsername(usernameInput.value);
+  const passwordMessage = validatePassword(passwordInput.value);
+
+  applyFieldState(usernameInput, usernameError, usernameMessage);
+  applyFieldState(passwordInput, passwordError, passwordMessage);
+
+  const valid = !usernameMessage && !passwordMessage;
+  submit.disabled = !valid;
+  return valid;
+}
+
+function bindValidatedField(inputId, handler) {
+  const input = document.getElementById(inputId);
+  input.addEventListener("input", handler);
+  input.addEventListener("blur", handler);
+}
+
+function reviewTemplate(review) {
+  const date = new Date(review.created_at).toLocaleDateString("ru-RU");
+  return `
+    <article class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+      <div class="flex items-center justify-between gap-4">
+        <div class="font-bold">${escapeHtml(review.username)}</div>
+        <div class="text-xs text-muted">${date}</div>
+      </div>
+      <div class="mt-1 text-amber-500">${stars(review.rating)}</div>
+      <p class="mt-2 text-sm leading-6">${escapeHtml(review.text)}</p>
+    </article>`;
 }
 
 function sortProducts(items, sort) {
@@ -288,198 +463,459 @@ function sortProducts(items, sort) {
   }
 }
 
+async function refreshFavorites() {
+  if (!state.me) return;
+  try {
+    const items = await api("/favorites");
+    state.favorites = new Set(items.map((product) => product.id));
+  } catch {
+    state.favorites = new Set();
+  }
+}
+
+async function refreshMe() {
+  if (!getToken()) {
+    state.me = null;
+    state.favorites = new Set();
+    updateHeader();
+    return;
+  }
+  try {
+    state.me = await api("/me");
+    await refreshFavorites();
+  } catch {
+    state.me = null;
+    state.favorites = new Set();
+    clearToken();
+  }
+  updateHeader();
+}
+
+async function renderCatalog() {
+  const query = new URLSearchParams(location.hash.split("?")[1] || "");
+  const q = query.get("q") || "";
+  const category = query.get("category") || "";
+  const min = query.get("min_price") || "";
+  const max = query.get("max_price") || "";
+  const seller = query.get("seller_id") || "";
+  const sort = query.get("sort") || "new";
+
+  setPage(`
+    <section class="space-y-4">
+      <div class="rounded-[28px] border border-slate-200 bg-white p-4 shadow-card">
+        <form id="filtersForm" class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
+          <input name="category" value="${escapeHtml(category)}" placeholder="Категория" class="rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" />
+          <input name="min_price" value="${escapeHtml(min)}" type="number" min="0" placeholder="Цена от" class="rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" />
+          <input name="max_price" value="${escapeHtml(max)}" type="number" min="0" placeholder="Цена до" class="rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" />
+          <input name="seller_id" value="${escapeHtml(seller)}" type="number" min="1" placeholder="ID продавца" class="rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" />
+          <select name="sort" class="rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10">
+            <option value="new" ${sort === "new" ? "selected" : ""}>Сначала новые</option>
+            <option value="price_asc" ${sort === "price_asc" ? "selected" : ""}>Цена по возрастанию</option>
+            <option value="price_desc" ${sort === "price_desc" ? "selected" : ""}>Цена по убыванию</option>
+            <option value="rating_desc" ${sort === "rating_desc" ? "selected" : ""}>По рейтингу</option>
+          </select>
+          <button class="${buttonClass({ primary: true })} text-sm">Применить</button>
+        </form>
+      </div>
+      <div id="catalogGrid">${catalogSkeleton()}</div>
+    </section>`);
+
+  document.getElementById("globalSearch").value = q;
+
+  document.getElementById("filtersForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const params = new URLSearchParams();
+    const search = document.getElementById("globalSearch").value.trim();
+    if (search) params.set("q", search);
+    for (const [key, value] of formData.entries()) {
+      if (String(value).trim()) params.set(key, String(value).trim());
+    }
+    location.hash = `#catalog${params.toString() ? `?${params.toString()}` : ""}`;
+  });
+
+  try {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (category) params.set("category", category);
+    if (min) params.set("min_price", min);
+    if (max) params.set("max_price", max);
+    if (seller) params.set("seller_id", seller);
+    const items = await api(`/products?${params.toString()}`);
+    state.products = sortProducts(items, sort);
+    const grid = document.getElementById("catalogGrid");
+
+    if (!state.products.length) {
+      grid.innerHTML = renderEmptyState({
+        title: "По вашему запросу ничего не найдено",
+        description: "Попробуйте убрать часть фильтров или измените поисковый запрос.",
+        actionLabel: "Сбросить фильтры",
+        actionHash: "#catalog",
+        icon: "⌕",
+      });
+      bindEmptyAction(grid);
+      return;
+    }
+
+    grid.innerHTML = `
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        ${state.products.map(productCardTemplate).join("")}
+      </div>`;
+    bindProductGridActions(grid);
+  } catch (error) {
+    const grid = document.getElementById("catalogGrid");
+    grid.innerHTML = renderEmptyState({
+      title: "Не удалось загрузить каталог",
+      description: error.message,
+      actionLabel: "Повторить",
+      actionHash: location.hash || "#catalog",
+      icon: "×",
+    });
+    bindEmptyAction(grid);
+  }
+}
+
+function bindReviewForm(productId) {
+  const form = document.getElementById("reviewForm");
+  if (!form) return;
+  const textInput = document.getElementById("reviewText");
+  const textError = document.getElementById("reviewTextError");
+  const submit = document.getElementById("reviewSubmit");
+
+  function validate() {
+    const message = textInput.value.trim().length < 2 ? "Минимум 2 символа" : "";
+    applyFieldState(textInput, textError, message);
+    submit.disabled = Boolean(message);
+    return !message;
+  }
+
+  textInput.addEventListener("input", validate);
+  textInput.addEventListener("blur", validate);
+  validate();
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!validate()) return;
+    try {
+      await api(`/products/${productId}/reviews`, {
+        method: "POST",
+        body: JSON.stringify({
+          rating: Number(document.getElementById("reviewRating").value),
+          text: textInput.value.trim(),
+        }),
+      });
+      toast("Отзыв добавлен", "success");
+      renderProduct();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+}
+
+function renderReviewForm(productId) {
+  const wrap = document.getElementById("reviewFormWrap");
+  if (!state.me) {
+    wrap.innerHTML = `<button id="loginToReviewBtn" class="${buttonClass({ primary: true })}">Войти, чтобы оставить отзыв</button>`;
+    document.getElementById("loginToReviewBtn").addEventListener("click", () => {
+      openAuthModal("login", "Авторизуйтесь, чтобы оставлять отзывы");
+    });
+    return;
+  }
+
+  wrap.innerHTML = `
+    <h3 class="mb-3 text-lg font-bold">Добавить отзыв</h3>
+    <form id="reviewForm" class="space-y-3" novalidate>
+      <div>
+        <label class="mb-1 block text-sm text-muted">Оценка</label>
+        <select id="reviewRating" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10">
+          <option value="5">5</option>
+          <option value="4">4</option>
+          <option value="3">3</option>
+          <option value="2">2</option>
+          <option value="1">1</option>
+        </select>
+      </div>
+      <div>
+        <textarea id="reviewText" class="min-h-28 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Поделитесь впечатлениями о товаре"></textarea>
+        <p id="reviewTextError" class="mt-1 hidden text-xs text-rose-600"></p>
+      </div>
+      <button id="reviewSubmit" disabled class="${buttonClass({ primary: true })} opacity-50">Отправить</button>
+    </form>`;
+  bindReviewForm(productId);
+}
+
 async function renderProduct() {
   const id = Number(location.hash.split("/")[1] || 0);
   if (!id) {
     location.hash = "#catalog";
     return;
   }
-  setLoading("Загрузка карточки товара...");
+
+  setPage(productSkeleton());
+
   try {
-    const product = await api(`/products/${id}`);
-    const reviews = await api(`/products/${id}/reviews`);
-    app.innerHTML = `
-      <section class="space-y-4">
-        <button id="backBtn" class="rounded-xl bg-white border border-slate-300 px-4 py-2 hover:bg-slate-100 transition">← Назад в каталог</button>
-        <div class="bg-white rounded-2xl border border-slate-200 p-4 md:p-6 grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <img class="w-full h-80 md:h-[430px] object-cover rounded-2xl bg-slate-100" src="${escapeHtml(product.image_url || "https://placehold.co/700x700/f5f7fa/707f94?text=No+Image")}" alt="${escapeHtml(product.title)}" />
-          <div class="space-y-3">
-            <h1 class="text-2xl font-bold">${escapeHtml(product.title)}</h1>
-            <div class="text-sm text-muted">Категория: ${escapeHtml(product.category)}</div>
-            <div class="text-sm">Продавец: <button id="openSellerBtn" class="text-ozonBlue hover:underline">${escapeHtml(product.seller_name)} #${product.seller_id}</button></div>
-            <div class="text-4xl font-black text-ozonPink">${Number(product.price).toLocaleString("ru-RU")} ₽</div>
-            <div class="text-muted">${stars(product.avg_rating)} ${Number(product.avg_rating).toFixed(1)} • ${product.reviews_count} отзывов</div>
-            <p class="text-sm leading-relaxed">${escapeHtml(product.description)}</p>
-            <div class="flex gap-2">
-              <button id="favDetailBtn" class="rounded-xl px-4 py-2 border ${state.favorites.has(product.id) ? "border-ozonPink text-ozonPink" : "border-slate-300"} hover:bg-slate-50 transition">
+    const [product, reviews] = await Promise.all([
+      api(`/products/${id}`),
+      api(`/products/${id}/reviews`),
+    ]);
+
+    setPage(`
+      <section class="space-y-5">
+        <button id="backBtn" class="${buttonClass()}">← Назад</button>
+        <div class="grid grid-cols-1 gap-5 lg:grid-cols-[1.1fr_.9fr]">
+          <div class="overflow-hidden rounded-[30px] border border-slate-200 bg-white shadow-card">
+            <img class="h-[420px] w-full bg-slate-100 object-cover md:h-[520px]" src="${escapeHtml(product.image_url || PLACEHOLDER_IMAGE)}" alt="${escapeHtml(product.title)}" />
+          </div>
+          <div class="rounded-[30px] border border-slate-200 bg-white p-6 shadow-card">
+            <div class="text-xs font-bold uppercase tracking-[0.16em] text-muted">${escapeHtml(product.category)}</div>
+            <h1 class="mt-2 text-3xl font-black leading-tight">${escapeHtml(product.title)}</h1>
+            <button id="openSellerBtn" class="mt-4 text-sm font-semibold text-ozonBlue transition-all duration-200 ease-in-out hover:underline active:scale-[0.98]">Продавец: ${escapeHtml(product.seller_name)} #${product.seller_id}</button>
+            <div class="mt-5 text-5xl font-black leading-none text-ozonPink">${formatPrice(product.price)}</div>
+            <div class="mt-4 text-sm text-muted">${stars(product.avg_rating)} ${Number(product.avg_rating).toFixed(1)} • ${product.reviews_count} отзывов</div>
+            <p class="mt-5 text-sm leading-7 text-slate-700">${escapeHtml(product.description)}</p>
+            <div class="mt-6">
+              <button data-fav-detail="${product.id}" class="${buttonClass()} ${state.favorites.has(product.id) ? "border-ozonPink bg-rose-50 text-ozonPink" : ""}">
                 ${state.favorites.has(product.id) ? "♥ Убрать из избранного" : "♡ В избранное"}
               </button>
             </div>
           </div>
         </div>
 
-        <div class="bg-white rounded-2xl border border-slate-200 p-4 md:p-6">
-          <h2 class="text-xl font-bold mb-4">Отзывы</h2>
-          <div id="reviewsList" class="space-y-3">
-            ${reviews.length ? reviews.map(reviewTemplate).join("") : `<div class="text-muted">Пока нет отзывов</div>`}
+        <div class="rounded-[30px] border border-slate-200 bg-white p-6 shadow-card">
+          <h2 class="text-2xl font-black">Отзывы</h2>
+          <div id="reviewsList" class="mt-5 space-y-3">
+            ${reviews.length ? reviews.map(reviewTemplate).join("") : renderEmptyState({
+              title: "У этого товара еще нет отзывов",
+              description: "Станьте первым покупателем, который поделится впечатлениями.",
+              actionLabel: "Оставить отзыв",
+              actionHash: `#product/${product.id}`,
+              icon: "★",
+            })}
           </div>
-          <div id="reviewFormWrap" class="mt-5 border-t border-slate-200 pt-4"></div>
+          <div id="reviewFormWrap" class="mt-6 border-t border-slate-200 pt-5"></div>
         </div>
-      </section>`;
+      </section>`);
 
     document.getElementById("backBtn").addEventListener("click", () => history.back());
     document.getElementById("openSellerBtn").addEventListener("click", () => {
       location.hash = `#seller-view/${product.seller_id}`;
     });
-    document.getElementById("favDetailBtn").addEventListener("click", async () => {
-      if (!state.me) {
-        openAuthModal("login");
-        toast("Нужна авторизация");
-        return;
-      }
-      try {
-        if (state.favorites.has(product.id)) {
-          await api(`/favorites/${product.id}`, { method: "DELETE" });
-          state.favorites.delete(product.id);
-        } else {
-          await api(`/favorites/${product.id}`, { method: "POST" });
-          state.favorites.add(product.id);
-        }
-        updateHeader();
-        renderProduct();
-      } catch (err) {
-        toast(err.message);
-      }
+    document.querySelector(`[data-fav-detail="${product.id}"]`).addEventListener("click", (event) => {
+      toggleFavorite(product.id, { triggerElement: event.currentTarget });
     });
-
+    bindEmptyAction(document.getElementById("reviewsList"));
     renderReviewForm(product.id);
-  } catch (err) {
-    setEmpty(err.message);
-  }
-}
-
-function reviewTemplate(review) {
-  const date = new Date(review.created_at).toLocaleDateString("ru-RU");
-  return `
-    <article class="border border-slate-200 rounded-xl p-3 bg-slate-50">
-      <div class="flex justify-between items-center">
-        <div class="font-semibold">${escapeHtml(review.username)}</div>
-        <div class="text-xs text-muted">${date}</div>
-      </div>
-      <div class="text-amber-500">${stars(review.rating)}</div>
-      <p class="text-sm mt-1">${escapeHtml(review.text)}</p>
-    </article>`;
-}
-
-function renderReviewForm(productId) {
-  const wrap = document.getElementById("reviewFormWrap");
-  if (!state.me) {
-    wrap.innerHTML = `<button id="loginToReviewBtn" class="rounded-xl bg-ozonBlue text-white px-4 py-2 hover:opacity-90 transition">Войти, чтобы оставить отзыв</button>`;
-    document.getElementById("loginToReviewBtn").addEventListener("click", () => openAuthModal("login"));
-    return;
-  }
-  wrap.innerHTML = `
-    <h3 class="font-semibold mb-2">Добавить отзыв</h3>
-    <form id="reviewForm" class="space-y-2">
-      <label class="text-sm text-muted">Оценка</label>
-      <select id="reviewRating" class="w-full rounded-xl border border-slate-300 px-3 py-2">
-        <option value="5">5</option>
-        <option value="4">4</option>
-        <option value="3">3</option>
-        <option value="2">2</option>
-        <option value="1">1</option>
-      </select>
-      <textarea id="reviewText" class="w-full rounded-xl border border-slate-300 px-3 py-2 min-h-24" placeholder="Ваш отзыв"></textarea>
-      <button class="rounded-xl bg-ozonBlue text-white px-4 py-2 hover:opacity-90 transition">Отправить</button>
-    </form>`;
-  document.getElementById("reviewForm").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const rating = Number(document.getElementById("reviewRating").value);
-    const text = document.getElementById("reviewText").value.trim();
-    if (!text || text.length < 2) {
-      toast("Текст отзыва должен быть не короче 2 символов");
+  } catch (error) {
+    if (error.status === 403) {
+      renderRestrictedState({ description: error.message });
       return;
     }
-    try {
-      await api(`/products/${productId}/reviews`, {
-        method: "POST",
-        body: JSON.stringify({ rating, text }),
-      });
-      toast("Отзыв добавлен", "success");
-      renderProduct();
-    } catch (err) {
-      toast(err.message);
-    }
-  });
+    setPage(renderEmptyState({
+      title: "Не удалось открыть карточку товара",
+      description: error.message,
+      actionLabel: "Вернуться в каталог",
+      actionHash: "#catalog",
+      icon: "×",
+    }));
+    bindEmptyAction(app);
+  }
 }
 
 async function renderFavorites() {
   if (!state.me) {
-    setEmpty("Избранное доступно только авторизованным пользователям");
+    setPage(renderEmptyState({
+      title: "Избранное доступно после входа",
+      description: "Авторизуйтесь, чтобы сохранять понравившиеся товары и возвращаться к ним позже.",
+      actionLabel: "Войти",
+      actionHash: "#favorites",
+      icon: "♥",
+    }));
+    bindEmptyAction(app);
+    app.querySelector("[data-empty-action]").addEventListener("click", () => openAuthModal("login"));
     return;
   }
-  setLoading("Загрузка избранного...");
+
+  setPage(`
+    <section class="space-y-4">
+      <div class="flex items-end justify-between gap-4">
+        <div>
+          <h1 class="text-3xl font-black">Избранное</h1>
+          <p class="mt-1 text-sm text-muted">Ваши отложенные товары в одном месте</p>
+        </div>
+      </div>
+      <div id="favGrid">${catalogSkeleton(5)}</div>
+    </section>`);
+
   try {
     const favorites = await api("/favorites");
-    state.favorites = new Set(favorites.map((p) => p.id));
+    state.favorites = new Set(favorites.map((product) => product.id));
     updateHeader();
+    const grid = document.getElementById("favGrid");
+
     if (!favorites.length) {
-      setEmpty("В избранном пока пусто");
+      grid.innerHTML = renderEmptyState({
+        title: "В избранном пока ничего нет",
+        description: "Сохраняйте товары сердечком, чтобы быстро вернуться к ним позже.",
+        actionLabel: "Перейти в каталог",
+        actionHash: "#catalog",
+        icon: "♥",
+      });
+      bindEmptyAction(grid);
       return;
     }
-    app.innerHTML = `
-      <section class="space-y-3">
-        <h1 class="text-2xl font-black">Избранное</h1>
-        <div id="favGrid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-4">${favorites.map(productCardTemplate).join("")}</div>
-      </section>`;
-    bindProductGridActions(document.getElementById("favGrid"));
-  } catch (err) {
-    setEmpty(err.message);
+
+    grid.innerHTML = `
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        ${favorites.map(productCardTemplate).join("")}
+      </div>`;
+    bindProductGridActions(grid, { favoritesView: true });
+  } catch (error) {
+    setPage(renderEmptyState({
+      title: "Не удалось загрузить избранное",
+      description: error.message,
+      actionLabel: "Повторить",
+      actionHash: "#favorites",
+      icon: "×",
+    }));
+    bindEmptyAction(app);
   }
+}
+
+function bindManagedForm({ formId, fields, submitId, onSubmit }) {
+  const form = document.getElementById(formId);
+  const submit = document.getElementById(submitId);
+
+  function validate() {
+    let valid = true;
+    fields.forEach(({ inputId, errorId, validateField }) => {
+      const input = document.getElementById(inputId);
+      const error = document.getElementById(errorId);
+      const message = validateField(input.value);
+      applyFieldState(input, error, message);
+      if (message) valid = false;
+    });
+    submit.disabled = !valid;
+    submit.classList.toggle("opacity-50", !valid);
+    return valid;
+  }
+
+  fields.forEach(({ inputId }) => {
+    const input = document.getElementById(inputId);
+    input.addEventListener("input", validate);
+    input.addEventListener("blur", validate);
+  });
+
+  validate();
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!validate()) return;
+    await onSubmit(event);
+  });
 }
 
 async function renderSellerDashboard() {
   if (!state.me || state.me.role !== "seller") {
-    setEmpty("Доступ только для продавца");
-    return;
-  }
-  if (!state.me.seller_approved) {
-    app.innerHTML = `
-      <section class="min-h-[70vh] bg-white border border-amber-200 rounded-2xl flex items-center justify-center p-8">
-        <div class="text-center space-y-2">
-          <h1 class="text-2xl font-bold">Ваш аккаунт ожидает проверки администратором</h1>
-          <p class="text-muted">Создание товаров временно заблокировано</p>
-        </div>
-      </section>`;
+    renderRestrictedState({
+      description: "Эта страница доступна только пользователям с ролью продавца.",
+      actionLabel: "Перейти в каталог",
+    });
     return;
   }
 
-  setLoading("Загрузка кабинета продавца...");
-  try {
-    const myProducts = await api(`/sellers/${state.me.id}/products`);
-    app.innerHTML = `
-      <section class="space-y-4">
-        <h1 class="text-2xl font-black">Кабинет продавца</h1>
-        <div class="bg-white border border-slate-200 rounded-2xl p-4">
-          <h2 class="font-bold mb-3">Добавить товар</h2>
-          <form id="sellerProductForm" class="grid md:grid-cols-2 gap-2">
-            <input id="pTitle" class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Название" />
-            <input id="pCategory" class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Категория" />
-            <input id="pPrice" type="number" min="1" class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Цена" />
-            <input id="pImage" class="rounded-xl border border-slate-300 px-3 py-2" placeholder="URL картинки" />
-            <textarea id="pDescription" class="md:col-span-2 rounded-xl border border-slate-300 px-3 py-2 min-h-24" placeholder="Описание"></textarea>
-            <button class="md:col-span-2 rounded-xl bg-ozonBlue text-white py-2.5 font-semibold hover:opacity-90 transition">Создать товар</button>
+  if (!state.me.seller_approved) {
+    setPage(renderEmptyState({
+      title: "Аккаунт продавца ожидает проверки",
+      description: "Администратор еще не одобрил ваш профиль. Создание товаров временно заблокировано.",
+      actionLabel: "Вернуться в каталог",
+      actionHash: "#catalog",
+      icon: "⌛",
+      full: true,
+    }));
+    bindEmptyAction(app);
+    return;
+  }
+
+  setPage(`
+    <section class="space-y-5">
+      <div class="rounded-[30px] border border-slate-200 bg-white p-6 shadow-card">
+        <h1 class="text-3xl font-black">Кабинет продавца</h1>
+        <p class="mt-2 text-sm text-muted">Управляйте товарами и пополняйте витрину в пару кликов</p>
+      </div>
+      <div class="grid grid-cols-1 gap-5 xl:grid-cols-[420px_1fr]">
+        <div class="rounded-[30px] border border-slate-200 bg-white p-5 shadow-card">
+          <h2 class="text-xl font-black">Добавить товар</h2>
+          <form id="sellerProductForm" class="mt-4 space-y-3" novalidate>
+            <div>
+              <input id="pTitle" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Название" />
+              <p id="pTitleError" class="mt-1 hidden text-xs text-rose-600"></p>
+            </div>
+            <div>
+              <input id="pCategory" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Категория" />
+              <p id="pCategoryError" class="mt-1 hidden text-xs text-rose-600"></p>
+            </div>
+            <div>
+              <input id="pPrice" type="number" min="1" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Цена" />
+              <p id="pPriceError" class="mt-1 hidden text-xs text-rose-600"></p>
+            </div>
+            <div>
+              <input id="pImage" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="URL картинки" />
+              <p id="pImageError" class="mt-1 hidden text-xs text-rose-600"></p>
+            </div>
+            <div>
+              <textarea id="pDescription" class="min-h-28 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Описание"></textarea>
+              <p id="pDescriptionError" class="mt-1 hidden text-xs text-rose-600"></p>
+            </div>
+            <button id="sellerProductSubmit" disabled class="${buttonClass({ primary: true })} w-full opacity-50">Создать товар</button>
           </form>
         </div>
-        <div class="bg-white border border-slate-200 rounded-2xl p-4">
-          <h2 class="font-bold mb-3">Мои товары</h2>
-          <div id="sellerProductsGrid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">${myProducts.map(productCardTemplate).join("")}</div>
+        <div class="rounded-[30px] border border-slate-200 bg-white p-5 shadow-card">
+          <h2 class="text-xl font-black">Мои товары</h2>
+          <div id="sellerProductsGrid" class="mt-4">${catalogSkeleton(5)}</div>
         </div>
-      </section>`;
+      </div>
+    </section>`);
 
-    bindProductGridActions(document.getElementById("sellerProductsGrid"));
-    document.getElementById("sellerProductForm").addEventListener("submit", async (event) => {
-      event.preventDefault();
+  try {
+    const myProducts = await api(`/sellers/${state.me.id}/products`);
+    const grid = document.getElementById("sellerProductsGrid");
+    grid.innerHTML = myProducts.length
+      ? `<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">${myProducts.map(productCardTemplate).join("")}</div>`
+      : renderEmptyState({
+        title: "У вас пока нет товаров",
+        description: "Добавьте первую карточку товара и начните наполнять свою витрину.",
+        actionLabel: "Заполнить форму выше",
+        actionHash: "#seller",
+        icon: "+",
+      });
+    bindProductGridActions(grid);
+    bindEmptyAction(grid);
+  } catch (error) {
+    if (error.status === 403) {
+      renderRestrictedState({ description: error.message });
+      return;
+    }
+    document.getElementById("sellerProductsGrid").innerHTML = renderEmptyState({
+      title: "Не удалось загрузить товары продавца",
+      description: error.message,
+      actionLabel: "Обновить",
+      actionHash: "#seller",
+      icon: "×",
+    });
+    bindEmptyAction(document.getElementById("sellerProductsGrid"));
+  }
+
+  bindManagedForm({
+    formId: "sellerProductForm",
+    submitId: "sellerProductSubmit",
+    fields: [
+      { inputId: "pTitle", errorId: "pTitleError", validateField: (v) => v.trim() ? "" : "Укажите название" },
+      { inputId: "pCategory", errorId: "pCategoryError", validateField: (v) => v.trim() ? "" : "Укажите категорию" },
+      { inputId: "pPrice", errorId: "pPriceError", validateField: validatePrice },
+      { inputId: "pImage", errorId: "pImageError", validateField: () => "" },
+      { inputId: "pDescription", errorId: "pDescriptionError", validateField: (v) => v.trim().length >= 4 ? "" : "Минимум 4 символа" },
+    ],
+    onSubmit: async () => {
       const payload = {
         title: document.getElementById("pTitle").value.trim(),
         description: document.getElementById("pDescription").value.trim(),
@@ -487,178 +923,271 @@ async function renderSellerDashboard() {
         price: Number(document.getElementById("pPrice").value),
         image_url: document.getElementById("pImage").value.trim() || null,
       };
-      if (!payload.title || !payload.description || !payload.category || !payload.price) {
-        toast("Заполните все обязательные поля");
-        return;
-      }
       try {
-        await api("/seller/products", { method: "POST", body: JSON.stringify(payload) });
+        await api("/seller/products", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
         toast("Товар создан", "success");
         renderSellerDashboard();
-      } catch (err) {
-        toast(err.message);
+      } catch (error) {
+        if (error.status === 403) {
+          renderRestrictedState({ description: error.message });
+          return;
+        }
+        toast(error.message, "error");
       }
-    });
-  } catch (err) {
-    setEmpty(err.message);
-  }
+    },
+  });
 }
 
 async function renderPublicSeller() {
   const sellerId = Number(location.hash.split("/")[1] || 0);
   if (!sellerId) {
-    setEmpty("Некорректный ID продавца");
+    setPage(renderEmptyState({
+      title: "Некорректный ID продавца",
+      description: "Проверьте ссылку и попробуйте снова.",
+      actionLabel: "Вернуться в каталог",
+      actionHash: "#catalog",
+      icon: "×",
+    }));
+    bindEmptyAction(app);
     return;
   }
-  setLoading("Загрузка продавца...");
+
+  setPage(`
+    <section class="space-y-4">
+      <div class="rounded-[30px] border border-slate-200 bg-white p-6 shadow-card">
+        <div class="skeleton h-9 w-52 rounded-xl"></div>
+        <div class="mt-3 skeleton h-4 w-32 rounded-lg"></div>
+      </div>
+      ${catalogSkeleton(5)}
+    </section>`);
+
   try {
-    const seller = await api(`/sellers/${sellerId}`);
-    const products = await api(`/sellers/${sellerId}/products`);
-    app.innerHTML = `
-      <section class="space-y-4">
-        <button id="backToCatalogFromSeller" class="rounded-xl bg-white border border-slate-300 px-4 py-2 hover:bg-slate-100 transition">← Назад в каталог</button>
-        <div class="bg-white border border-slate-200 rounded-2xl p-4">
-          <h1 class="text-2xl font-black">${escapeHtml(seller.username)}</h1>
-          <p class="text-muted">ID продавца: ${seller.id} • Товаров: ${seller.products_count}</p>
+    const [seller, products] = await Promise.all([
+      api(`/sellers/${sellerId}`),
+      api(`/sellers/${sellerId}/products`),
+    ]);
+    setPage(`
+      <section class="space-y-5">
+        <button id="backToCatalogFromSeller" class="${buttonClass()}">← Назад в каталог</button>
+        <div class="rounded-[30px] border border-slate-200 bg-white p-6 shadow-card">
+          <h1 class="text-3xl font-black">${escapeHtml(seller.username)}</h1>
+          <p class="mt-2 text-sm text-muted">ID продавца: ${seller.id} • Товаров: ${seller.products_count}</p>
         </div>
-        <div id="publicSellerGrid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-4">
-          ${products.length ? products.map(productCardTemplate).join("") : `<div class="col-span-full bg-white border border-slate-200 rounded-2xl p-6 text-center text-muted">У продавца пока нет товаров</div>`}
+        <div id="publicSellerGrid">
+          ${products.length
+            ? `<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">${products.map(productCardTemplate).join("")}</div>`
+            : renderEmptyState({
+              title: "У продавца пока нет товаров",
+              description: "Загляните позже или вернитесь к общему каталогу.",
+              actionLabel: "Открыть каталог",
+              actionHash: "#catalog",
+              icon: "◎",
+            })}
         </div>
-      </section>`;
+      </section>`);
     document.getElementById("backToCatalogFromSeller").addEventListener("click", () => {
       location.hash = "#catalog";
     });
     bindProductGridActions(document.getElementById("publicSellerGrid"));
-  } catch (err) {
-    setEmpty(err.message);
+    bindEmptyAction(document.getElementById("publicSellerGrid"));
+  } catch (error) {
+    if (error.status === 403) {
+      renderRestrictedState({ description: error.message });
+      return;
+    }
+    setPage(renderEmptyState({
+      title: "Не удалось открыть страницу продавца",
+      description: error.message,
+      actionLabel: "Вернуться в каталог",
+      actionHash: "#catalog",
+      icon: "×",
+    }));
+    bindEmptyAction(app);
   }
-}
-
-async function renderAdminDashboard() {
-  if (!state.me || state.me.role !== "admin") {
-    setEmpty("Доступ только для администратора");
-    return;
-  }
-  app.innerHTML = `
-    <section class="space-y-4">
-      <h1 class="text-2xl font-black">Панель администратора</h1>
-      <div class="bg-white border border-slate-200 rounded-2xl p-4">
-        <div class="flex gap-2 mb-4">
-          <button id="adminTabPending" class="rounded-xl bg-ozonBlue text-white px-4 py-2 text-sm">Заявки продавцов</button>
-          <button id="adminTabProducts" class="rounded-xl bg-slate-100 px-4 py-2 text-sm">Создание товара</button>
-        </div>
-        <div id="adminTabContent"></div>
-      </div>
-    </section>`;
-
-  document.getElementById("adminTabPending").addEventListener("click", () => loadAdminTab("pending"));
-  document.getElementById("adminTabProducts").addEventListener("click", () => loadAdminTab("products"));
-  loadAdminTab("pending");
 }
 
 async function loadAdminTab(tab) {
   const pendingBtn = document.getElementById("adminTabPending");
   const productsBtn = document.getElementById("adminTabProducts");
-  pendingBtn.className = `rounded-xl px-4 py-2 text-sm ${tab === "pending" ? "bg-ozonBlue text-white" : "bg-slate-100"}`;
-  productsBtn.className = `rounded-xl px-4 py-2 text-sm ${tab === "products" ? "bg-ozonBlue text-white" : "bg-slate-100"}`;
+  pendingBtn.className = tabButtonClass(tab === "pending");
+  productsBtn.className = tabButtonClass(tab === "products");
 
   const content = document.getElementById("adminTabContent");
+
   if (tab === "pending") {
-    content.innerHTML = `<div class="text-muted">Загрузка заявок...</div>`;
+    content.innerHTML = `
+      <div class="space-y-3">
+        ${Array.from({ length: 4 }).map(() => `
+          <div class="rounded-2xl border border-slate-200 bg-white p-4">
+            <div class="skeleton h-5 w-32 rounded-lg"></div>
+            <div class="mt-2 skeleton h-4 w-20 rounded-lg"></div>
+          </div>`).join("")}
+      </div>`;
     try {
       const users = await api("/admin/pending-sellers");
       if (!users.length) {
-        content.innerHTML = `<div class="text-muted">Нет заявок продавцов</div>`;
+        content.innerHTML = renderEmptyState({
+          title: "Нет заявок продавцов",
+          description: "Новые регистрации продавцов появятся здесь.",
+          actionLabel: "В каталог",
+          actionHash: "#catalog",
+          icon: "✓",
+        });
+        bindEmptyAction(content);
         return;
       }
+
       content.innerHTML = users.map((user) => `
-        <article class="flex items-center justify-between border border-slate-200 rounded-xl p-3 mb-2">
+        <article class="mb-3 flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4">
           <div>
-            <div class="font-semibold">${escapeHtml(user.username)}</div>
-            <div class="text-xs text-muted">ID: ${user.id}</div>
+            <div class="font-bold">${escapeHtml(user.username)}</div>
+            <div class="mt-1 text-xs text-muted">ID: ${user.id}</div>
           </div>
-          <button data-approve="${user.id}" class="rounded-xl bg-ozonBlue text-white px-3 py-2 text-sm hover:opacity-90 transition">Одобрить</button>
+          <button data-approve="${user.id}" class="${buttonClass({ primary: true })} text-sm">Одобрить</button>
         </article>`).join("");
-      content.querySelectorAll("[data-approve]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const id = Number(btn.getAttribute("data-approve"));
+
+      content.querySelectorAll("[data-approve]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const id = Number(button.getAttribute("data-approve"));
           try {
             await api(`/admin/approve-seller/${id}`, { method: "POST" });
+            button.closest("article")?.classList.add("opacity-0", "translate-x-2");
+            setTimeout(() => loadAdminTab("pending"), 180);
             toast("Продавец одобрен", "success");
-            loadAdminTab("pending");
-          } catch (err) {
-            toast(err.message);
+          } catch (error) {
+            if (error.status === 403) {
+              renderRestrictedState({ description: error.message });
+              return;
+            }
+            toast(error.message, "error");
           }
         });
       });
-    } catch (err) {
-      content.innerHTML = `<div class="text-rose-600">${escapeHtml(err.message)}</div>`;
+    } catch (error) {
+      if (error.status === 403) {
+        renderRestrictedState({ description: error.message });
+        return;
+      }
+      content.innerHTML = renderEmptyState({
+        title: "Не удалось загрузить заявки",
+        description: error.message,
+        actionLabel: "Повторить",
+        actionHash: "#admin",
+        icon: "×",
+      });
+      bindEmptyAction(content);
     }
     return;
   }
 
   content.innerHTML = `
-    <form id="adminCreateProductForm" class="grid md:grid-cols-2 gap-2">
-      <input id="aSellerId" type="number" min="1" class="rounded-xl border border-slate-300 px-3 py-2" placeholder="seller_id" />
-      <input id="aTitle" class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Название" />
-      <input id="aCategory" class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Категория" />
-      <input id="aPrice" type="number" min="1" class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Цена" />
-      <input id="aImage" class="md:col-span-2 rounded-xl border border-slate-300 px-3 py-2" placeholder="URL картинки" />
-      <textarea id="aDescription" class="md:col-span-2 rounded-xl border border-slate-300 px-3 py-2 min-h-24" placeholder="Описание"></textarea>
-      <button class="md:col-span-2 rounded-xl bg-ozonBlue text-white py-2.5 font-semibold hover:opacity-90 transition">Создать товар</button>
+    <form id="adminCreateProductForm" class="space-y-3" novalidate>
+      <div>
+        <input id="aSellerId" type="number" min="1" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="seller_id" />
+        <p id="aSellerIdError" class="mt-1 hidden text-xs text-rose-600"></p>
+      </div>
+      <div>
+        <input id="aTitle" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Название" />
+        <p id="aTitleError" class="mt-1 hidden text-xs text-rose-600"></p>
+      </div>
+      <div>
+        <input id="aCategory" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Категория" />
+        <p id="aCategoryError" class="mt-1 hidden text-xs text-rose-600"></p>
+      </div>
+      <div>
+        <input id="aPrice" type="number" min="1" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Цена" />
+        <p id="aPriceError" class="mt-1 hidden text-xs text-rose-600"></p>
+      </div>
+      <div>
+        <input id="aImage" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="URL картинки" />
+        <p id="aImageError" class="mt-1 hidden text-xs text-rose-600"></p>
+      </div>
+      <div>
+        <textarea id="aDescription" class="min-h-28 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Описание"></textarea>
+        <p id="aDescriptionError" class="mt-1 hidden text-xs text-rose-600"></p>
+      </div>
+      <button id="adminProductSubmit" disabled class="${buttonClass({ primary: true })} w-full opacity-50">Создать товар</button>
     </form>`;
 
-  document.getElementById("adminCreateProductForm").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const payload = {
-      seller_id: Number(document.getElementById("aSellerId").value),
-      title: document.getElementById("aTitle").value.trim(),
-      description: document.getElementById("aDescription").value.trim(),
-      category: document.getElementById("aCategory").value.trim(),
-      price: Number(document.getElementById("aPrice").value),
-      image_url: document.getElementById("aImage").value.trim() || null,
-    };
-    if (!payload.seller_id || !payload.title || !payload.description || !payload.category || !payload.price) {
-      toast("Заполните все обязательные поля");
-      return;
-    }
-    try {
-      await api("/admin/products", { method: "POST", body: JSON.stringify(payload) });
-      toast("Товар создан от имени продавца", "success");
-      event.target.reset();
-    } catch (err) {
-      toast(err.message);
-    }
+  bindManagedForm({
+    formId: "adminCreateProductForm",
+    submitId: "adminProductSubmit",
+    fields: [
+      { inputId: "aSellerId", errorId: "aSellerIdError", validateField: (v) => Number(v) > 0 ? "" : "Укажите seller_id" },
+      { inputId: "aTitle", errorId: "aTitleError", validateField: (v) => v.trim() ? "" : "Укажите название" },
+      { inputId: "aCategory", errorId: "aCategoryError", validateField: (v) => v.trim() ? "" : "Укажите категорию" },
+      { inputId: "aPrice", errorId: "aPriceError", validateField: validatePrice },
+      { inputId: "aImage", errorId: "aImageError", validateField: () => "" },
+      { inputId: "aDescription", errorId: "aDescriptionError", validateField: (v) => v.trim().length >= 4 ? "" : "Минимум 4 символа" },
+    ],
+    onSubmit: async (event) => {
+      const payload = {
+        seller_id: Number(document.getElementById("aSellerId").value),
+        title: document.getElementById("aTitle").value.trim(),
+        description: document.getElementById("aDescription").value.trim(),
+        category: document.getElementById("aCategory").value.trim(),
+        price: Number(document.getElementById("aPrice").value),
+        image_url: document.getElementById("aImage").value.trim() || null,
+      };
+      try {
+        await api("/admin/products", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        toast("Товар создан от имени продавца", "success");
+        event.currentTarget.reset();
+        loadAdminTab("products");
+      } catch (error) {
+        if (error.status === 403) {
+          renderRestrictedState({ description: error.message });
+          return;
+        }
+        toast(error.message, "error");
+      }
+    },
   });
 }
 
-function openAuthModal(mode = "login") {
-  state.authMode = mode;
-  document.getElementById("authTitle").textContent = mode === "login" ? "Вход" : "Регистрация";
-  document.getElementById("authSubmitBtn").textContent = mode === "login" ? "Войти" : "Зарегистрироваться";
-  document.getElementById("roleWrap").classList.toggle("hidden", mode !== "register");
-  document.getElementById("modeLoginBtn").className = `flex-1 rounded-xl px-3 py-2 text-sm ${mode === "login" ? "bg-ozonBlue text-white" : "bg-slate-100"}`;
-  document.getElementById("modeRegisterBtn").className = `flex-1 rounded-xl px-3 py-2 text-sm ${mode === "register" ? "bg-ozonBlue text-white" : "bg-slate-100"}`;
-  authModal.classList.remove("hidden");
-}
+async function renderAdminDashboard() {
+  if (!state.me || state.me.role !== "admin") {
+    renderRestrictedState({
+      description: "Панель администратора доступна только пользователю с ролью admin.",
+      actionLabel: "Перейти в каталог",
+    });
+    return;
+  }
 
-function closeAuthModal() {
-  authModal.classList.add("hidden");
+  setPage(`
+    <section class="space-y-5">
+      <div class="rounded-[30px] border border-slate-200 bg-white p-6 shadow-card">
+        <h1 class="text-3xl font-black">Панель администратора</h1>
+        <p class="mt-2 text-sm text-muted">Модерация продавцов и создание товаров от имени магазинов</p>
+      </div>
+      <div class="rounded-[30px] border border-slate-200 bg-white p-5 shadow-card">
+        <div class="mb-4 flex flex-wrap gap-2">
+          <button id="adminTabPending" class="${buttonClass({ primary: true })} text-sm">Заявки продавцов</button>
+          <button id="adminTabProducts" class="${buttonClass({ subtle: true })} text-sm">Создание товара</button>
+        </div>
+        <div id="adminTabContent"></div>
+      </div>
+    </section>`);
+
+  document.getElementById("adminTabPending").addEventListener("click", () => loadAdminTab("pending"));
+  document.getElementById("adminTabProducts").addEventListener("click", () => loadAdminTab("products"));
+  await loadAdminTab("pending");
 }
 
 async function submitAuth(event) {
   event.preventDefault();
+  if (!validateAuthForm()) return;
+
   const username = document.getElementById("authUsername").value.trim();
   const password = document.getElementById("authPassword").value.trim();
   const role = document.getElementById("authRole").value;
-  if (username.length < 3) {
-    toast("Username должен быть не короче 3 символов");
-    return;
-  }
-  if (password.length < 4) {
-    toast("Password должен быть не короче 4 символов");
-    return;
-  }
+
   try {
     if (state.authMode === "register") {
       await api("/auth/register", {
@@ -666,19 +1195,22 @@ async function submitAuth(event) {
         body: JSON.stringify({ username, password, role }),
       });
     }
+
     const loginData = await api("/auth/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
     });
+
     setToken(loginData.access_token);
     await refreshMe();
-    toast(state.authMode === "register" ? "Регистрация и вход выполнены" : "Вход выполнен", "success");
     closeAuthModal();
+    toast(state.authMode === "register" ? "Регистрация и вход выполнены" : "Вход выполнен", "success");
+
     if (state.me?.role === "admin") location.hash = "#admin";
     else if (state.me?.role === "seller") location.hash = "#seller";
-    else route();
-  } catch (err) {
-    toast(err.message);
+    else await route();
+  } catch (error) {
+    toast(error.message, error.status === 401 ? "warning" : "error");
   }
 }
 
@@ -722,7 +1254,14 @@ function setupEvents() {
     if (state.me) return;
     openAuthModal("login");
   });
-  document.getElementById("logoutBtn").addEventListener("click", () => logout());
+  document.getElementById("logoutBtn").addEventListener("click", () => {
+    clearToken();
+    state.me = null;
+    state.favorites = new Set();
+    updateHeader();
+    toast("Сессия завершена", "success");
+    location.hash = "#catalog";
+  });
   document.getElementById("modeLoginBtn").addEventListener("click", () => openAuthModal("login"));
   document.getElementById("modeRegisterBtn").addEventListener("click", () => openAuthModal("register"));
   document.getElementById("closeAuthModal").addEventListener("click", closeAuthModal);
@@ -730,6 +1269,8 @@ function setupEvents() {
     if (event.target === authModal) closeAuthModal();
   });
   document.getElementById("authForm").addEventListener("submit", submitAuth);
+  bindValidatedField("authUsername", validateAuthForm);
+  bindValidatedField("authPassword", validateAuthForm);
 
   document.getElementById("searchForm").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -737,14 +1278,15 @@ function setupEvents() {
     const query = document.getElementById("globalSearch").value.trim();
     if (query) current.set("q", query);
     else current.delete("q");
-    const suffix = current.toString();
-    location.hash = suffix ? `#catalog?${suffix}` : "#catalog";
+    location.hash = `#catalog${current.toString() ? `?${current.toString()}` : ""}`;
   });
+
   window.addEventListener("hashchange", route);
 }
 
 async function init() {
   setupEvents();
+  validateAuthForm();
   await refreshMe();
   updateHeader();
   await route();

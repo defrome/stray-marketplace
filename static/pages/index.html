@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OZON Style Marketplace</title>
+  <title>STRAY Marketplace</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -17,7 +17,11 @@
             muted: "#707f94",
           },
           boxShadow: {
-            card: "0 4px 14px rgba(16, 17, 19, 0.08)",
+            card: "0 8px 28px rgba(16, 17, 19, 0.07)",
+            float: "0 20px 50px rgba(0, 91, 255, 0.12)",
+          },
+          fontFamily: {
+            sans: ["Segoe UI", "Arial", "sans-serif"],
           },
         },
       },
@@ -30,64 +34,110 @@
       -webkit-line-clamp: 2;
       overflow: hidden;
     }
+    .skeleton {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(180deg, #eef3f8 0%, #e5edf7 100%);
+    }
+    .skeleton::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      transform: translateX(-100%);
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.78), transparent);
+      animation: shimmer 1.5s infinite;
+    }
+    .page-enter {
+      animation: page-enter .28s ease-out;
+    }
+    @keyframes shimmer {
+      100% {
+        transform: translateX(100%);
+      }
+    }
+    @keyframes page-enter {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
   </style>
 </head>
-<body class="bg-surface text-ink min-h-screen">
-  <header class="sticky top-0 z-30 bg-white border-b border-slate-200">
-    <div class="max-w-7xl mx-auto px-3 py-3">
+<body class="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(0,91,255,0.08),_transparent_22%),linear-gradient(180deg,_#f7f9fc_0%,_#f2f4f7_100%)] text-ink font-sans">
+  <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+    <div class="mx-auto max-w-[1480px] px-3 py-3 sm:px-4">
       <div class="flex flex-wrap items-center gap-3">
-        <a href="#catalog" class="text-2xl font-black tracking-tight text-ozonBlue">STRAY</a>
-        <button id="catalogBtn" class="bg-ozonBlue text-white rounded-xl px-4 py-2 text-sm font-semibold hover:opacity-90 transition">
+        <a href="#catalog" class="shrink-0 text-[28px] font-black tracking-tight text-ozonBlue transition-all duration-200 ease-in-out hover:opacity-85 active:scale-[0.98]">STRAY</a>
+        <button id="catalogBtn" class="rounded-2xl bg-ozonBlue px-4 py-2.5 text-sm font-semibold text-white shadow-float transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98]">
           ☰ Каталог
         </button>
-        <form id="searchForm" class="flex-1 min-w-[220px]">
-          <div class="flex">
+        <form id="searchForm" class="min-w-[240px] flex-1">
+          <div class="flex overflow-hidden rounded-2xl border border-ozonBlue/20 bg-white shadow-card">
             <input id="globalSearch" type="search" placeholder="Искать товары, категории, бренды"
-              class="w-full rounded-l-xl border border-ozonBlue/40 px-4 py-2.5 outline-none focus:ring-2 focus:ring-ozonBlue/30" />
-            <button class="rounded-r-xl bg-ozonBlue text-white px-4 font-semibold hover:opacity-90 transition" type="submit">🔎</button>
+              class="w-full border-0 bg-transparent px-4 py-3 text-sm outline-none placeholder:text-slate-400" />
+            <button class="bg-ozonBlue px-5 text-sm font-semibold text-white transition-all duration-200 ease-in-out hover:bg-[#0048ca] active:scale-[0.98]" type="submit">
+              Поиск
+            </button>
           </div>
         </form>
         <div class="ml-auto flex items-center gap-2 text-sm">
-          <button id="profileBtn" class="rounded-xl px-3 py-2 hover:bg-slate-100 transition">Войти</button>
-          <button id="favoritesBtn" class="relative rounded-xl px-3 py-2 hover:bg-slate-100 transition">
+          <button id="profileBtn" class="rounded-2xl px-3 py-2.5 transition-all duration-200 ease-in-out hover:bg-slate-100 active:scale-[0.98]">Войти</button>
+          <button id="favoritesBtn" class="relative rounded-2xl px-3 py-2.5 transition-all duration-200 ease-in-out hover:bg-slate-100 active:scale-[0.98]">
             Избранное
-            <span id="favoritesBadge" class="hidden absolute -top-1 -right-1 bg-ozonPink text-white text-xs rounded-full min-w-5 px-1">0</span>
+            <span id="favoritesBadge" class="absolute -right-1 -top-1 hidden min-w-5 rounded-full bg-ozonPink px-1 text-center text-[11px] font-semibold text-white">0</span>
           </button>
-          <button id="rolePanelBtn" class="hidden rounded-xl px-3 py-2 bg-slate-900 text-white hover:bg-slate-700 transition"></button>
-          <button id="logoutBtn" class="hidden rounded-xl px-3 py-2 bg-slate-100 hover:bg-slate-200 transition">Выйти</button>
+          <button id="rolePanelBtn" class="hidden rounded-2xl bg-slate-900 px-3 py-2.5 text-white transition-all duration-200 ease-in-out hover:bg-slate-700 active:scale-[0.98]"></button>
+          <button id="logoutBtn" class="hidden rounded-2xl bg-slate-100 px-3 py-2.5 transition-all duration-200 ease-in-out hover:bg-slate-200 active:scale-[0.98]">Выйти</button>
         </div>
       </div>
     </div>
   </header>
 
-  <main id="app" class="max-w-7xl mx-auto px-3 py-5"></main>
+  <main id="app" class="mx-auto max-w-[1480px] px-3 py-5 sm:px-4"></main>
 
-  <div id="authModal" class="hidden fixed inset-0 z-40 bg-black/40 p-3">
-    <div class="max-w-md mx-auto mt-16 bg-white rounded-2xl shadow-card border border-slate-200 p-5">
-      <div class="flex items-center justify-between mb-4">
-        <h2 id="authTitle" class="text-xl font-bold">Вход</h2>
-        <button id="closeAuthModal" class="text-slate-500 hover:text-black">✕</button>
+  <div id="authModal" class="hidden fixed inset-0 z-40 bg-slate-950/45 p-3 backdrop-blur-sm">
+    <div class="mx-auto mt-10 max-w-md rounded-[28px] border border-slate-200 bg-white p-5 shadow-2xl sm:mt-16 sm:p-6">
+      <div class="mb-4 flex items-center justify-between">
+        <div>
+          <h2 id="authTitle" class="text-2xl font-black">Вход</h2>
+          <p id="authSubtitle" class="mt-1 text-sm text-muted">Продолжите покупки в STRAY</p>
+        </div>
+        <button id="closeAuthModal" class="rounded-full px-2 py-1 text-slate-500 transition-all duration-200 ease-in-out hover:bg-slate-100 hover:text-black active:scale-[0.98]">✕</button>
       </div>
-      <div class="flex gap-2 mb-4">
-        <button id="modeLoginBtn" class="flex-1 rounded-xl px-3 py-2 bg-ozonBlue text-white text-sm">Вход</button>
-        <button id="modeRegisterBtn" class="flex-1 rounded-xl px-3 py-2 bg-slate-100 text-sm">Регистрация</button>
+      <div id="authReason" class="mb-4 hidden rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"></div>
+      <div class="mb-4 flex gap-2 rounded-2xl bg-slate-100 p-1">
+        <button id="modeLoginBtn" class="flex-1 rounded-xl bg-ozonBlue px-3 py-2 text-sm font-semibold text-white transition-all duration-200 ease-in-out active:scale-[0.98]">Вход</button>
+        <button id="modeRegisterBtn" class="flex-1 rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 transition-all duration-200 ease-in-out active:scale-[0.98]">Регистрация</button>
       </div>
-      <form id="authForm" class="space-y-3">
-        <input id="authUsername" class="w-full rounded-xl border border-slate-300 px-3 py-2" placeholder="Username" />
-        <input id="authPassword" type="password" class="w-full rounded-xl border border-slate-300 px-3 py-2" placeholder="Password" />
+      <form id="authForm" class="space-y-3" novalidate>
+        <div>
+          <input id="authUsername" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Username" />
+          <p id="authUsernameError" class="mt-1 hidden text-xs text-rose-600"></p>
+        </div>
+        <div>
+          <input id="authPassword" type="password" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10" placeholder="Password" />
+          <p id="authPasswordError" class="mt-1 hidden text-xs text-rose-600"></p>
+        </div>
         <div id="roleWrap" class="hidden">
-          <label class="text-sm text-muted">Роль</label>
-          <select id="authRole" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+          <label class="mb-1 block text-sm text-muted">Роль</label>
+          <select id="authRole" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm outline-none transition-all duration-200 ease-in-out focus:border-ozonBlue focus:ring-4 focus:ring-ozonBlue/10">
             <option value="user">Покупатель</option>
             <option value="seller">Продавец</option>
           </select>
         </div>
-        <button id="authSubmitBtn" class="w-full rounded-xl bg-ozonBlue text-white py-2.5 font-semibold hover:opacity-90 transition">Войти</button>
+        <button id="authSubmitBtn" disabled class="w-full rounded-2xl bg-ozonBlue py-3 font-semibold text-white opacity-50 transition-all duration-200 ease-in-out active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45">
+          Войти
+        </button>
       </form>
     </div>
   </div>
 
-  <div id="toastHost" class="fixed top-20 right-3 z-50 space-y-2"></div>
+  <div id="toastHost" class="fixed right-3 top-20 z-50 space-y-3"></div>
   <script type="module" src="/static/js/spa.js"></script>
 </body>
 </html>
+
