@@ -3,22 +3,25 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
 from fastapi.responses import FileResponse
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from .database import Base, SessionLocal, engine
-from .routes.admin import router as admin_router
-from .routes.auth import router as auth_router
-from .routes.favorites import router as favorites_router
-from .routes.products import router as products_router
-from .routes.sellers import router as sellers_router
-from .services.auth_service import ensure_default_admin
+from app.core.config import get_settings
+from app.db.base import Base
+from app.db.session import SessionLocal, engine
+from app.modules.admin.router import router as admin_router
+from app.modules.auth.router import router as auth_router
+from app.modules.auth.service import ensure_default_admin
+from app.modules.catalog.router import router as catalog_router
+from app.modules.favorites.router import router as favorites_router
+from app.modules.sellers.router import router as sellers_router
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
+settings = get_settings()
 
 
 def build_lifespan(db_engine: Engine, session_factory: sessionmaker):
@@ -36,21 +39,10 @@ def build_lifespan(db_engine: Engine, session_factory: sessionmaker):
 
 
 def create_app(*, db_engine: Engine = engine, session_factory: sessionmaker = SessionLocal) -> FastAPI:
-    app = FastAPI(title="Marketplace", lifespan=build_lifespan(db_engine, session_factory))
+    app = FastAPI(title=settings.app_name, lifespan=build_lifespan(db_engine, session_factory))
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:3000",
-            "http://localhost:4321",
-            "http://localhost:4322",
-            "http://localhost:5173",
-            "http://localhost:8000",
-            "http://127.0.0.1:3000",
-            "http://127.0.0.1:4321",
-            "http://127.0.0.1:4322",
-            "http://127.0.0.1:5173",
-            "http://127.0.0.1:8000",
-        ],
+        allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -69,11 +61,11 @@ def create_app(*, db_engine: Engine = engine, session_factory: sessionmaker = Se
     def admin_page():
         return RedirectResponse(url="/#admin")
 
-    app.include_router(auth_router, prefix="/api")
-    app.include_router(products_router, prefix="/api")
-    app.include_router(sellers_router, prefix="/api")
-    app.include_router(favorites_router, prefix="/api")
-    app.include_router(admin_router, prefix="/api")
+    app.include_router(auth_router, prefix=settings.api_prefix)
+    app.include_router(catalog_router, prefix=settings.api_prefix)
+    app.include_router(sellers_router, prefix=settings.api_prefix)
+    app.include_router(favorites_router, prefix=settings.api_prefix)
+    app.include_router(admin_router, prefix=settings.api_prefix)
     return app
 
 
